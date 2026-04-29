@@ -1,0 +1,134 @@
+<h2 class="sr-only">Diesel fuel volume calculator — converts metric tons to gallons using API gravity and temperature correction</h2>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans,system-ui);color:var(--color-text-primary);padding:1.5rem 1rem}
+.section{margin-bottom:1.5rem}
+.section-title{font-size:13px;font-weight:500;color:var(--color-text-secondary);letter-spacing:.04em;text-transform:uppercase;margin-bottom:12px;padding-bottom:6px;border-bottom:.5px solid var(--color-border-tertiary)}
+.row{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+label{font-size:13px;color:var(--color-text-secondary);min-width:130px;flex-shrink:0}
+input[type=range]{flex:1}
+.val{font-size:14px;font-weight:500;min-width:80px;text-align:right;color:var(--color-text-primary)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-bottom:1.5rem}
+.card{background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:1rem;text-align:center}
+.card-label{font-size:12px;color:var(--color-text-secondary);margin-bottom:4px}
+.card-val{font-size:22px;font-weight:500;color:var(--color-text-primary)}
+.card-unit{font-size:12px;color:var(--color-text-tertiary);margin-top:2px}
+.highlight{background:var(--color-background-info);border-radius:var(--border-radius-md);padding:1.25rem;border:.5px solid var(--color-border-info)}
+.highlight .card-label{color:var(--color-text-info)}
+.highlight .card-val{font-size:32px;color:var(--color-text-info)}
+.highlight .card-unit{color:var(--color-text-info);opacity:.75}
+.info-row{display:flex;justify-content:space-between;font-size:12px;color:var(--color-text-tertiary);margin-top:1rem;padding-top:.75rem;border-top:.5px solid var(--color-border-tertiary)}
+.badge{display:inline-block;padding:2px 8px;border-radius:var(--border-radius-md);font-size:11px;font-weight:500;margin-left:6px}
+.badge-light{background:var(--color-background-success);color:var(--color-text-success)}
+.badge-med{background:var(--color-background-warning);color:var(--color-text-warning)}
+.badge-heavy{background:var(--color-background-danger);color:var(--color-text-danger)}
+</style>
+
+<div class="section">
+  <div class="section-title">Mass input</div>
+  <div class="row">
+    <label>Metric tons (MT)</label>
+    <input type="range" id="mt" min="1" max="5000" step="1" value="100">
+    <span class="val"><span id="mt-out">100</span> MT</span>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-title">API gravity</div>
+  <div class="row">
+    <label>API at 60°F</label>
+    <input type="range" id="api" min="20" max="45" step="0.5" value="35">
+    <span class="val"><span id="api-out">35.0</span>°</span>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-title">Temperature correction (ASTM D1250)</div>
+  <div class="row">
+    <label>Observed temp (°F)</label>
+    <input type="range" id="temp" min="32" max="140" step="1" value="60">
+    <span class="val"><span id="temp-out">60</span>°F / <span id="tempc-out">15.6</span>°C</span>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <div class="card-label">Density at 60°F</div>
+    <div class="card-val" id="dens60">0.849</div>
+    <div class="card-unit">g/mL (kg/L)</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Observed density</div>
+    <div class="card-val" id="densObs">0.849</div>
+    <div class="card-unit">g/mL at temp</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Volume correction</div>
+    <div class="card-val" id="vcf">1.0000</div>
+    <div class="card-unit">VCF factor</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Gross liters</div>
+    <div class="card-val" id="liters">117,823</div>
+    <div class="card-unit">L at observed temp</div>
+  </div>
+</div>
+
+<div class="highlight" style="text-align:center">
+  <div class="card-label">Total volume (US gallons at 60°F)</div>
+  <div class="card-val" id="gallons">31,133</div>
+  <div class="card-unit">US gal (net, temperature-corrected)</div>
+</div>
+
+<div class="info-row">
+  <span id="grade-badge">—</span>
+  <span id="formula-info">—</span>
+</div>
+
+<script>
+const mtEl=document.getElementById('mt'),apiEl=document.getElementById('api'),tempEl=document.getElementById('temp');
+const mtOut=document.getElementById('mt-out'),apiOut=document.getElementById('api-out'),tempOut=document.getElementById('temp-out'),tempcOut=document.getElementById('tempc-out');
+const d60El=document.getElementById('dens60'),dObsEl=document.getElementById('densObs'),vcfEl=document.getElementById('vcf');
+const litersEl=document.getElementById('liters'),gallonsEl=document.getElementById('gallons');
+const gradeEl=document.getElementById('grade-badge'),formulaEl=document.getElementById('formula-info');
+
+function calc(){
+  const mt=parseFloat(mtEl.value);
+  const api=parseFloat(apiEl.value);
+  const tempF=parseFloat(tempEl.value);
+  const tempC=(tempF-32)*5/9;
+
+  mtOut.textContent=mt.toLocaleString();
+  apiOut.textContent=api.toFixed(1);
+  tempOut.textContent=tempF;
+  tempcOut.textContent=tempC.toFixed(1);
+
+  const sg60=141.5/(api+131.5);
+  const rho60=sg60*0.999016;
+
+  const thermalExp=0.00065;
+  const dT=tempF-60;
+  const vcf=1-(thermalExp*dT)+(0.0000008*dT*dT);
+  const rhoObs=rho60/vcf;
+
+  const grossL=(mt*1000)/rhoObs;
+  const netL=grossL*vcf;
+  const netGal=netL*0.264172;
+
+  d60El.textContent=rho60.toFixed(4);
+  dObsEl.textContent=rhoObs.toFixed(4);
+  vcfEl.textContent=vcf.toFixed(4);
+  litersEl.textContent=Math.round(grossL).toLocaleString();
+  gallonsEl.textContent=Math.round(netGal).toLocaleString();
+
+  let grade='',cls='';
+  if(api<30){grade='Heavy diesel';cls='badge-heavy'}
+  else if(api<=38){grade='Standard diesel';cls='badge-med'}
+  else{grade='Light diesel';cls='badge-light'}
+  gradeEl.innerHTML=`Grade: <span class="badge ${cls}">${grade}</span>`;
+  formulaEl.textContent=`SG = ${sg60.toFixed(4)} · ASTM D1250 VCF`;
+}
+
+[mtEl,apiEl,tempEl].forEach(el=>el.addEventListener('input',calc));
+calc();
+</script>
